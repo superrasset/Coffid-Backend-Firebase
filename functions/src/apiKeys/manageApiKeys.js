@@ -121,7 +121,7 @@ const storeApiKey = onRequest(
         organization_id: organization_id,
         organization_name: organization_name,
         display_name: display_name || organization_name, // Fallback sur organization_name si non fourni
-        scopes: scopes || ['identity:generate', 'identity:status', 'status:read'], // Tous les scopes par défaut (Auth0 compat)
+        scopes: scopes || ['identity:generate', 'identity:status', 'status:read'], // Scopes par défaut
         status: 'active',
         created_at: new Date(),
         last_used_at: null,

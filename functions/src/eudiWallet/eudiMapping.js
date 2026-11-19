@@ -22,8 +22,11 @@ const INFOREQ_TO_PID_ELEMENT = {
   age_over_18: 'birth_date',
   majority:    'birth_date',
   age_over_21: 'birth_date',
-  sex:         'gender',
-  gender:      'gender',
+  // Depuis le 03/11, le PID France Identité envoie l'élément 'sex' (entier 1=homme, 2=femme).
+  // 'gender' n'existe pas dans le PID français — mapper les deux vers 'sex' pour éviter
+  // que le wallet rejette toute la requête si l'élément demandé est absent.
+  sex:         'sex',
+  gender:      'sex',
   // ⚠️  VIGILANCE — portrait :
   // Le PID contient une photo (CBOR bytes, format JPEG/PNG).
   // France Identité demande un consentement explicite de l'utilisateur pour ce champ.
@@ -92,7 +95,13 @@ function buildResult(pidAttributes, infoRequired) {
     lastname:    pidAttributes.family_name !== undefined ? resolveAttr(pidAttributes.family_name) : null,
     birthDate:   pidAttributes.birth_date  !== undefined ? resolveAttr(pidAttributes.birth_date)  : null,
     nationality: pidAttributes.nationality !== undefined ? resolveAttr(pidAttributes.nationality) : null,
-    sex:         pidAttributes.gender      !== undefined ? resolveAttr(pidAttributes.gender)      : null,
+    // sex est un entier dans le PID (ISO/IEC 5218 : 1 = homme, 2 = femme)
+    sex:         (() => {
+      const raw = pidAttributes.sex !== undefined ? resolveAttr(pidAttributes.sex) : null
+      if (raw === 1) return 'male'
+      if (raw === 2) return 'female'
+      return raw !== null && raw !== undefined ? String(raw) : null
+    })(),
     // portrait = Buffer de bytes (JPEG/PNG) — null si non demandé ou absent du credential
     portrait:    pidAttributes.portrait    !== undefined ? resolveAttr(pidAttributes.portrait)    : null,
   }

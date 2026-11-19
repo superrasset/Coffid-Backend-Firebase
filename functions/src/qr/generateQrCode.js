@@ -10,8 +10,8 @@ const LOGGING_ENDPOINT = 'https://us-central1-coffid-business.cloudfunctions.net
 
 /**
  * Enregistrer l'usage de l'API pour la facturation
- * @param {string} stripeCustomerId - ID du customer Stripe (depuis Auth0 metadata)
- * @param {string} clientId - Client ID Auth0 de la clé API
+ * @param {string} stripeCustomerId - ID du customer Stripe (depuis authContext)
+ * @param {string} clientId - ID de la clé API
  * @param {string} endpoint - Endpoint appelé (ex: '/api/identity-check')
  * @param {number} requests - Nombre de requêtes (défaut: 1)
  * @param {object} metadata - Métadonnées additionnelles
@@ -78,7 +78,7 @@ const DEFAULT_WEB_VERSION = 'v1';
 /**
  * Function to generate a QR code based on text passed as a query parameter
  * Creates a pending request in Firestore and returns QR code data
- * Protected with unified authentication (Auth0 JWT OR API Key)
+ * Protected with API Key authentication
  */
 const generateQrCode = onRequest({ cors: true }, async (req, res) => {
     // Respond to CORS preflight before auth — browsers send OPTIONS before any
@@ -187,7 +187,7 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
 
         console.log('Processing request for info:', infoRequired);
 
-        // Extraire les informations depuis authContext (Auth0 ou API Key)
+        // Extraire les informations depuis authContext
         const {
             customer_id,
             subscription_id,

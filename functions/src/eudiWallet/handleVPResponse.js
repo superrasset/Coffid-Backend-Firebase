@@ -1,6 +1,8 @@
 const { onRequest } = require('firebase-functions/v2/https')
 const { defineSecret } = require('firebase-functions/params')
 const { getFirestore } = require('firebase-admin/firestore')
+const { encode: cborEncode } = require('cbor-x')
+const crypto = require('node:crypto')
 const { verifyMdoc } = require('./mdocVerifier')
 const { buildResult } = require('./eudiMapping')
 
@@ -12,7 +14,8 @@ async function jose() {
   return _jose
 }
 
-const encryptionPrivateKey = defineSecret('COFFID_ENCRYPTION_PRIVATE_KEY')
+const encryptionPrivateKey  = defineSecret('COFFID_ENCRYPTION_PRIVATE_KEY')
+const encryptionPubKeyJwk   = defineSecret('COFFID_ENCRYPTION_PUBLIC_KEY_JWK')
 
 /**
  * POST /api/vp/response/:taskId
@@ -28,7 +31,7 @@ const encryptionPrivateKey = defineSecret('COFFID_ENCRYPTION_PRIVATE_KEY')
  * Variables d'environnement requises :
  *   COFFID_ENCRYPTION_PRIVATE_KEY — PEM clé privée EC P-256 (déchiffrement JWE)
  */
-const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey] }, async (req, res) => {
+const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey, encryptionPubKeyJwk] }, async (req, res) => {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
@@ -112,9 +115,32 @@ const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey]
 
     const deviceResponseBuffer = Buffer.from(rawVpToken, 'base64url')
 
+    // Construire le SessionTranscript OID4VP (ISO 18013-7 Annex B.2.6)
+    // OpenID4VPHandoverInfo = [client_id_with_prefix, nonce, jwkThumbprint_bytes, response_uri]
+    // SessionTranscript = CBOR([null, null, ["openid4vp", SHA256(CBOR(OpenID4VPHandoverInfo))]])
+    let sessionTranscriptBytes = null
+    try {
+      const { calculateJwkThumbprint } = await jose()
+      const encPubJwk = JSON.parse(encryptionPubKeyJwk.value() || '{}')
+      const thumbprintB64 = await calculateJwkThumbprint(encPubJwk)
+      const thumbprintBytes = Buffer.from(thumbprintB64, 'base64url')
+
+      const apiBase = process.env.COFFID_API_BASE_URL || 'https://api.coffid.com'
+      const clientId   = 'x509_san_dns:api.coffid.com'
+      const responseUri = process.env.RESPONSE_URI_OVERRIDE || `${apiBase}/api/vp/response/${taskId}`
+
+      const handoverInfoCbor = cborEncode([clientId, taskData.vpNonce, thumbprintBytes, responseUri])
+      const handoverHash     = crypto.createHash('sha256').update(handoverInfoCbor).digest()
+      sessionTranscriptBytes = Buffer.from(cborEncode([null, null, ['openid4vp', handoverHash]]))
+    } catch (stErr) {
+      // Si la clé JWK est absente ou mal formée, on refuse (fail-closed)
+      console.error('❌ Construction SessionTranscript OID4VP échouée:', stErr.message)
+      return res.status(500).json({ error: 'Holder binding setup failed' })
+    }
+
     let verified, attributes
     try {
-      ;({ verified, attributes } = await verifyMdoc(deviceResponseBuffer, PID_DOCTYPE, null))
+      ;({ verified, attributes } = await verifyMdoc(deviceResponseBuffer, PID_DOCTYPE, sessionTranscriptBytes))
     } catch (mdocErr) {
       console.error('❌ verifyMdoc threw:', mdocErr.message)
       return res.status(400).json({ error: 'PID verification error' })

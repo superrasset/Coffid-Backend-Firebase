@@ -9,11 +9,10 @@ setGlobalOptions({ region: "europe-west1" });
 initializeApp();
 
 // Import all functions from subfolders
-const generateQrCode = require('./src/qr/generateQrCodeAuth0');
-const getProcessStatus = require('./src/status/getProcessStatusAuth0');
+const generateQrCode = require('./src/qr/generateQrCode');
+const getProcessStatus = require('./src/status/getProcessStatus');
 const createUserProfile = require('./src/auth/createUserProfile');
 const healthCheck = require('./src/utils/healthCheck');
-const { processPassportVerification } = require('./src/documentCheck/verifyPassportDocument');
 const { processUploadedDocument } = require('./src/documentCheck/documentProcessor');
 const { storeApiKey, revokeApiKey } = require('./src/apiKeys/manageApiKeys');
 const getVPRequestObject = require('./src/eudiWallet/getVPRequestObject');

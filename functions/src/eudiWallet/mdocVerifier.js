@@ -246,11 +246,13 @@ function verifyDeviceSignature(deviceSigned, docType, sessionTranscriptBytes, de
   return verifyCoseSign1(deviceSignature, [devicePublicKey], deviceAuthenticationBytes)
 }
 
-// Clés IACA chargées au démarrage
-// FRANCE_IDENTITE_ENV=prod  → uniquement cert production (app France Identité réelle)
-// FRANCE_IDENTITE_ENV=sandbox → preprod + prod (app Partenaires acceptée — dev uniquement)
-// ⚠️  VIGILANCE : toujours laisser 'prod' en production pour rejeter les credentials de test
-const IACA_PUBLIC_KEYS = (() => {
+// ── Chargement IACA : LoTE en priorité, PEM hardcodés en fallback ─────────────
+//
+// FRANCE_IDENTITE_ENV=prod     → LoTE prod + cert prod en fallback
+// FRANCE_IDENTITE_ENV=sandbox  → LoTE sandbox + (preprod + prod) en fallback (app Partenaires)
+// ⚠️  VIGILANCE : laisser 'prod' en production pour rejeter les credentials de test
+
+function loadFallbackKeys() {
   const env = process.env.FRANCE_IDENTITE_ENV || 'prod'
   const pems = env === 'sandbox'
     ? [IACA_PID_PREPROD_PEM, IACA_PID_PROD_PEM]
@@ -258,22 +260,89 @@ const IACA_PUBLIC_KEYS = (() => {
   const keys = []
   for (const pem of pems) {
     try { keys.push(new crypto.X509Certificate(pem).publicKey) }
-    catch (e) { console.error('❌ Impossible de charger un certificat IACA:', e.message) }
+    catch (e) { console.error('❌ IACA fallback: impossible de charger:', e.message) }
   }
-  console.log(`🔐 IACA keys loaded — env: ${env}, count: ${keys.length}`)
   return keys
-})()
+}
+
+// Cache module-level — réutilisé entre les invocations sur une même instance chaude
+let _iacaKeysCache = null
+let _iacaCacheExpiry = 0
+const IACA_CACHE_TTL_MS = 60 * 60 * 1000 // 1h
+
+async function getIacaKeys() {
+  const now = Date.now()
+  if (_iacaKeysCache && now < _iacaCacheExpiry) return _iacaKeysCache
+
+  const env = process.env.FRANCE_IDENTITE_ENV || 'prod'
+  const loteBaseUrl = env === 'prod'
+    ? 'https://api.france-identite.gouv.fr'
+    : 'https://api.playground.france-identite.gouv.fr'
+  const loteUrl = `${loteBaseUrl}/france-titres/registry/lote`
+
+  try {
+    const ctrl = new AbortController()
+    const tid = setTimeout(() => ctrl.abort(), 5000)
+    const res = await fetch(loteUrl, { signal: ctrl.signal })
+    clearTimeout(tid)
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+
+    const lote = await res.json()
+
+    // La LoTE est un tableau d'entrées ; chaque entrée peut contenir un ou plusieurs certs PEM/DER.
+    // Le format exact n'est pas encore stabilisé — on balaie les champs courants.
+    // ⚠️ Ajuster le parsing si le format retourné diffère (tester avec GET loteUrl en sandbox).
+    const keys = []
+    const entries = Array.isArray(lote) ? lote : (lote.trustedServiceProviders || lote.entries || [])
+    for (const entry of entries) {
+      const candidates = [
+        entry.certificate, entry.cert, entry.pem, entry.serviceCertificate,
+        ...(Array.isArray(entry.certificates) ? entry.certificates : []),
+        ...(Array.isArray(entry.certs) ? entry.certs : []),
+      ].filter(Boolean)
+
+      for (const c of candidates) {
+        try {
+          if (typeof c === 'string' && c.includes('BEGIN CERTIFICATE')) {
+            keys.push(new crypto.X509Certificate(c).publicKey)
+          } else if (typeof c === 'string') {
+            keys.push(new crypto.X509Certificate(Buffer.from(c, 'base64')).publicKey)
+          }
+        } catch { /* cert non-parsable, on continue */ }
+      }
+    }
+
+    if (keys.length > 0) {
+      _iacaKeysCache = keys
+      _iacaCacheExpiry = now + IACA_CACHE_TTL_MS
+      console.log(`✅ IACA LoTE chargé — ${keys.length} clé(s) — env: ${env}`)
+      return keys
+    }
+    throw new Error('LoTE vide ou format non reconnu')
+
+  } catch (e) {
+    console.warn(`⚠️ IACA LoTE inaccessible (${e.message}) — fallback PEM hardcodé`)
+    const fallback = loadFallbackKeys()
+    // Cache le fallback moins longtemps (5 min) pour retenter la LoTE rapidement
+    _iacaKeysCache = fallback
+    _iacaCacheExpiry = now + 5 * 60 * 1000
+    return fallback
+  }
+}
 
 /**
  * Vérifie un DeviceResponse mDoc PID et extrait tous les attributs présents.
  *
  * @param {Buffer} deviceResponseBuffer   CBOR brut du DeviceResponse
  * @param {string} docType                ex: 'eu.europa.ec.eudi.pid.1'
- * @param {Buffer|null} sessionTranscriptBytes  CBOR du SessionTranscript (DC API) ou null (deeplink)
+ * @param {Buffer|null} sessionTranscriptBytes  CBOR du SessionTranscript (DC API ou OID4VP deeplink)
  * @returns {{ verified: boolean, attributes: object }}
  */
 async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes = null) {
   try {
+    const iacaPublicKeys = await getIacaKeys()
+
     const deviceResponse = cborDecode(deviceResponseBuffer)
     const doc = deviceResponse?.documents?.[0]
     if (!doc) {
@@ -289,7 +358,7 @@ async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes 
     }
 
     // 1. Vérification IssuerAuth
-    const issuerKeys = resolveIssuerKeys(issuerAuth, IACA_PUBLIC_KEYS)
+    const issuerKeys = resolveIssuerKeys(issuerAuth, iacaPublicKeys)
     if (issuerKeys.length === 0) {
       console.error('❌ mDoc: leaf cert non validé par IACA connue')
       return { verified: false, attributes: null, reason: 'iaca_unknown' }

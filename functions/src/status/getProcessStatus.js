@@ -4,7 +4,7 @@ const { authenticateRequest } = require('../auth/authMiddleware');
 
 /**
  * HTTP Trigger - Allows client to poll for status of verification requests
- * Protected with unified authentication (Auth0 JWT OR API Key)
+ * Protected with API Key authentication
  * 
  * @param {Object} req - HTTP request object
  * @param {Object} res - HTTP response object
@@ -18,7 +18,7 @@ const getProcessStatus = onRequest({ cors: true }, async (req, res) => {
         return;
     }
 
-    // Verify scope (accept both 'status:read' for Auth0 compatibility and 'identity:status')
+    // Verify scope (accept both 'status:read' (legacy) and 'identity:status')
     const hasStatusScope = req.authContext.scopes.includes('status:read') || 
                            req.authContext.scopes.includes('identity:status');
     

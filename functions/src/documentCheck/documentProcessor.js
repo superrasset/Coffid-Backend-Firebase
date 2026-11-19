@@ -1,13 +1,8 @@
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {info: logInfo, error: logError} = require("firebase-functions/logger");
-const {defineSecret} = require("firebase-functions/params");
 const { processLLMIDDocument, processLLMPassportDocument } = require('./processLLMDocument');
 const { processSelfieDocument } = require('../faceMatching/verifySelfieDocument');
 const { awsAccessKeyId, awsSecretAccessKey } = require('../faceMatching/awsRekognitionService');
-
-// Mindee secret kept for reference — Mindee handlers are no longer routed but preserved in:
-// verifyIDDocument.js / verifyPassportDocument.js / ocrServiceV2.js
-const mindeeApiKey = defineSecret("MINDEE_API_KEY");
 
 /**
  * Firestore trigger that processes newly uploaded documents
