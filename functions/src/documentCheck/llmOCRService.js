@@ -161,6 +161,25 @@ Return ONLY this JSON structure:
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+const LLM_TIMEOUT_MS = 60_000;
+
+async function generateWithRetry(params) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(Object.assign(new Error('LLM_TIMEOUT'), { isTimeout: true })), LLM_TIMEOUT_MS)
+    );
+    try {
+      return await Promise.race([ai.generate(params), timeoutPromise]);
+    } catch (err) {
+      if (err.isTimeout && attempt < 2) {
+        logError(`LLM timeout on attempt ${attempt} — retrying`, { model: String(params.model) });
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 function parseJsonResponse(raw, blockName) {
   if (!raw || !raw.trim()) {
     logError(`${blockName}: empty response from model`, { raw });
@@ -184,7 +203,7 @@ function getContentType(url) {
 async function runBlock1(imageUrl) {
   logInfo('LLM Block 1: validating image', { imageUrl });
 
-  const response = await ai.generate({
+  const response = await generateWithRetry({
     model: MODEL,
     system: BLOCK1_SYSTEM,
     prompt: [
@@ -220,7 +239,7 @@ function assertBlock1Valid(validation) {
 async function runBlock2ForIDFront(imageUrl, issuingCountry) {
   logInfo('LLM Block 2 (ID Front): extracting OCR data', { imageUrl, issuingCountry });
 
-  const response = await ai.generate({
+  const response = await generateWithRetry({
     model: MODEL,
     system: BLOCK2_ID_FRONT_SYSTEM,
     prompt: [
@@ -244,7 +263,7 @@ async function runBlock2ForIDFront(imageUrl, issuingCountry) {
 async function runBlock2ForIDBack(imageUrl, issuingCountry) {
   logInfo('LLM Block 2 (ID Back): extracting OCR data', { imageUrl, issuingCountry });
 
-  const response = await ai.generate({
+  const response = await generateWithRetry({
     model: MODEL,
     system: BLOCK2_ID_BACK_SYSTEM,
     prompt: [
@@ -268,7 +287,7 @@ async function runBlock2ForIDBack(imageUrl, issuingCountry) {
 async function runBlock2ForPassport(imageUrl, issuingCountry) {
   logInfo('LLM Block 2 (Passport): extracting OCR data', { imageUrl, issuingCountry });
 
-  const response = await ai.generate({
+  const response = await generateWithRetry({
     model: MODEL,
     system: BLOCK2_PASSPORT_SYSTEM,
     prompt: [
