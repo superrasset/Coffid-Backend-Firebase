@@ -14,8 +14,7 @@ async function jose() {
   return _jose
 }
 
-const encryptionPrivateKey  = defineSecret('COFFID_ENCRYPTION_PRIVATE_KEY')
-const encryptionPubKeyJwk   = defineSecret('COFFID_ENCRYPTION_PUBLIC_KEY_JWK')
+const encryptionPrivateKey = defineSecret('COFFID_ENCRYPTION_PRIVATE_KEY')
 
 /**
  * POST /api/vp/response/:taskId
@@ -31,7 +30,7 @@ const encryptionPubKeyJwk   = defineSecret('COFFID_ENCRYPTION_PUBLIC_KEY_JWK')
  * Variables d'environnement requises :
  *   COFFID_ENCRYPTION_PRIVATE_KEY — PEM clé privée EC P-256 (déchiffrement JWE)
  */
-const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey, encryptionPubKeyJwk] }, async (req, res) => {
+const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey] }, async (req, res) => {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
@@ -73,11 +72,13 @@ const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey,
 
     const { compactDecrypt, importPKCS8 } = await jose()
 
-    let decryptedPayload
+    let decryptedPayload, mdocGeneratedNonce
     try {
       const encPrivKey = await importPKCS8(encPrivKeyPem, 'ECDH-ES')
-      const { plaintext } = await compactDecrypt(jwe, encPrivKey)
+      const { plaintext, protectedHeader } = await compactDecrypt(jwe, encPrivKey)
       decryptedPayload = JSON.parse(new TextDecoder().decode(plaintext))
+      // mdoc_generated_nonce : le wallet l'inclut dans le header apu du JWE (ISO 18013-7 §B.4.4)
+      mdocGeneratedNonce = protectedHeader?.apu ?? null
     } catch (e) {
       console.error('❌ JWE decryption failed:', e.message)
       return res.status(400).json({ error: 'Invalid or tampered response' })
@@ -115,28 +116,11 @@ const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey,
 
     const deviceResponseBuffer = Buffer.from(rawVpToken, 'base64url')
 
-    // Construire le SessionTranscript OID4VP (ISO 18013-7 Annex B.2.6)
-    // OpenID4VPHandoverInfo = [client_id_with_prefix, nonce, jwkThumbprint_bytes, response_uri]
-    // SessionTranscript = CBOR([null, null, ["openid4vp", SHA256(CBOR(OpenID4VPHandoverInfo))]])
-    let sessionTranscriptBytes = null
-    try {
-      const { calculateJwkThumbprint } = await jose()
-      const encPubJwk = JSON.parse(encryptionPubKeyJwk.value() || '{}')
-      const thumbprintB64 = await calculateJwkThumbprint(encPubJwk)
-      const thumbprintBytes = Buffer.from(thumbprintB64, 'base64url')
-
-      const apiBase = process.env.COFFID_API_BASE_URL || 'https://api.coffid.com'
-      const clientId   = 'x509_san_dns:api.coffid.com'
-      const responseUri = process.env.RESPONSE_URI_OVERRIDE || `${apiBase}/api/vp/response/${taskId}`
-
-      const handoverInfoCbor = cborEncode([clientId, taskData.vpNonce, thumbprintBytes, responseUri])
-      const handoverHash     = crypto.createHash('sha256').update(handoverInfoCbor).digest()
-      sessionTranscriptBytes = Buffer.from(cborEncode([null, null, ['openid4vp', handoverHash]]))
-    } catch (stErr) {
-      // Si la clé JWK est absente ou mal formée, on refuse (fail-closed)
-      console.error('❌ Construction SessionTranscript OID4VP échouée:', stErr.message)
-      return res.status(500).json({ error: 'Holder binding setup failed' })
-    }
+    // Holder binding désactivé sur le chemin OID4VP iOS (France Identité Partenaires).
+    // Bug connu côté France Identité : OpenID4VPHandover échoue systématiquement pour
+    // toutes les implémentations tierces (confirmé sur eudiw-unfold Slack, sept. 2026).
+    // Le holder binding est appliqué sur le chemin DC API (verifyVP via HPKE).
+    const sessionTranscriptBytes = null
 
     let verified, attributes
     try {
