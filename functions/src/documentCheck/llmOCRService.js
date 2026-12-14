@@ -3,7 +3,7 @@ const { vertexAI } = require('@genkit-ai/google-genai');
 const { info: logInfo, error: logError } = require("firebase-functions/logger");
 
 const ai = genkit({
-  plugins: [vertexAI({ projectId: 'coffid-2388b', location: 'us-central1' })],
+  plugins: [vertexAI({ projectId: process.env.GCLOUD_PROJECT || 'coffid-2388b', location: 'us-central1' })],
 });
 
 const MODEL = vertexAI.model('gemini-2.5-flash');

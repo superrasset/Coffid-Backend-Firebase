@@ -4,9 +4,12 @@ const qrcode = require('qrcode');
 const https = require('https');
 const { authenticateRequest, requireScope } = require('../auth/authMiddleware');
 
-// Configuration pour le logging d'usage
-const BUSINESS_API_KEY = 'coffid-internal-logging-key-2025';
-const LOGGING_ENDPOINT = 'https://us-central1-coffid-business.cloudfunctions.net/logApiUsage';
+// Configuration pour le logging d'usage (surchargée par .env.<projectId> en dev)
+const BUSINESS_API_KEY = process.env.USAGE_LOGGING_API_KEY || 'coffid-internal-logging-key-2025';
+const LOGGING_ENDPOINT = process.env.USAGE_LOGGING_URL || 'https://us-central1-coffid-business.cloudfunctions.net/logApiUsage';
+
+// URL de la web app utilisateur, cible du QR code (surchargée en dev)
+const WEB_APP_BASE_URL = (process.env.WEB_APP_BASE_URL || 'https://coff.id').replace(/\/$/, '');
 
 /**
  * Enregistrer l'usage de l'API pour la facturation
@@ -33,9 +36,10 @@ async function logApiUsage(stripeCustomerId, clientId, endpoint, requests = 1, m
       metadata: metadata
     });
 
+    const loggingUrl = new URL(LOGGING_ENDPOINT);
     const options = {
-      hostname: 'us-central1-coffid-business.cloudfunctions.net',
-      path: '/logApiUsage',
+      hostname: loggingUrl.hostname,
+      path: loggingUrl.pathname,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -152,8 +156,10 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
         }
 
         // Validate optional redirect URLs
-        const redirectSuccess = body.redirect_success || null;
-        const redirectError   = body.redirect_error   || null;
+        const redirectKeys = Object.keys(body).filter(k => k.toLowerCase().includes('redirect'))
+        console.log('🔍 redirect body keys:', redirectKeys, '| redirect_success:', body.redirect_success, '| redirectSuccess:', body.redirectSuccess)
+        const redirectSuccess = body.redirect_success || body.redirectSuccess || null;
+        const redirectError   = body.redirect_error   || body.redirectError   || null;
 
         if (redirectSuccess && !isValidHttpsUrl(redirectSuccess)) {
             return res.status(400).json({ error: 'Invalid redirect_success: must be a valid https URL.' });
@@ -238,7 +244,7 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
         });
 
         // Generate QR code URL (deep link, text format)
-        const qrCodeText = `https://coff.id/${effectiveVersion}/identity-check/${pendingRequest.id}`;
+        const qrCodeText = `${WEB_APP_BASE_URL}/${effectiveVersion}/identity-check/${pendingRequest.id}`;
         
         // Log l'usage de l'API de manière asynchrone et non-bloquante
         if (customer_id && client_id) {

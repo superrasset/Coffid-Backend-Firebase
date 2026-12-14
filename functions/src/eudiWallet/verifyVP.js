@@ -9,7 +9,7 @@ const PID_DOCTYPE = 'eu.europa.ec.eudi.pid.1'
 
 // Origines autorisées — whitelist côté backend, l'origin est incluse dans le SessionTranscript
 // donc une origin forgée invaliderait le déchiffrement HPKE
-const ALLOWED_ORIGINS = ['https://api.coffid.com', 'https://coffid-2388b.web.app']
+const ALLOWED_ORIGINS = ['https://api.coffid.com', 'https://coffid-2388b.web.app', process.env.COFFID_API_BASE_URL].filter(Boolean)
 
 const { getHpkeSuite, toArrayBuffer } = require('./hpkeUtils')
 
