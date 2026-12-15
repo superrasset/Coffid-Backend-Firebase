@@ -65,6 +65,7 @@ async function processSelfieDocument(docId, documentData) {
       verifiedAt: new Date(),
       status: comparisonResult.isMatch ? 'verified' : 'rejected',
       faceMatchResult: {
+        errorType: comparisonResult.errorType ?? null,
         isMatch: comparisonResult.isMatch,
         similarity: comparisonResult.similarity,
         confidence: comparisonResult.confidence
@@ -75,7 +76,10 @@ async function processSelfieDocument(docId, documentData) {
       uploadedDocUpdate.validity = 'validated';
       uploadedDocUpdate.validatedAt = new Date();
     } else {
+      // validity stays 'rejected' for backward compatibility with installed app versions;
+      // rejectionReason lets newer UIs tell a technical error apart from a face mismatch.
       uploadedDocUpdate.validity = 'rejected';
+      uploadedDocUpdate.rejectionReason = comparisonResult.errorType || 'face_mismatch';
       uploadedDocUpdate.rejectedAt = new Date();
     }
 
@@ -159,6 +163,9 @@ async function processSelfieDocument(docId, documentData) {
       const db = getFirestore();
       await db.collection('uploadedDocument').doc(docId).update({
         status: 'error',
+        // Unblock the UI (it waits for validity != 'pending') and flag it as a technical error
+        validity: 'rejected',
+        rejectionReason: 'technical_error',
         error: error.message,
         errorAt: new Date()
       });
@@ -345,6 +352,9 @@ async function updateVerifiedDocumentWithFaceMatch(userId, documentMatchingType,
       } else if (existingData.status === 'partial 1/2') {
         newStatus = 'complete'; // Passport: passport + selfie = complete
       }
+    } else if (comparisonResult.errorType === 'technical_error') {
+      // Technical failure: keep the current status so the user can simply retake the selfie
+      newStatus = existingData.status;
     } else {
       // Face match failed - mark as rejected
       newStatus = 'rejected';
