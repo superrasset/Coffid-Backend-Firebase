@@ -3,10 +3,10 @@ const { vertexAI } = require('@genkit-ai/google-genai');
 const { info: logInfo, error: logError } = require("firebase-functions/logger");
 
 const ai = genkit({
-  plugins: [vertexAI({ projectId: process.env.GCLOUD_PROJECT || 'coffid-2388b', location: 'us-central1' })],
+  plugins: [vertexAI({ projectId: process.env.GCLOUD_PROJECT || 'coffid-2388b', location: 'eu' })],
 });
 
-const MODEL = vertexAI.model('gemini-2.5-flash');
+const MODEL = vertexAI.model('gemini-3.5-flash');
 
 // ─── Shared: Block 1 (security filter) ───────────────────────────────────────
 // Same for all document types — validates the image before any extraction
