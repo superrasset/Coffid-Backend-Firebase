@@ -123,7 +123,7 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
         const isValidHttpsUrl = (value) => {
             try { return new URL(value).protocol === 'https:'; } catch { return false; }
         };
-        const VALID_AI_MODELS = new Set(['gemini', 'mistral', 'openai', 'mindee']);
+        const VALID_AI_MODELS = new Set(['gemini']);
         const VALID_VERIFICATION_METHODS = new Set(['wallet', 'ocr', 'any']);
 
         const body = req.body || {};

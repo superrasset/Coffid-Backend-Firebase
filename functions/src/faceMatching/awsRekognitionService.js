@@ -1,4 +1,4 @@
-const AWS = require('aws-sdk');
+const { RekognitionClient, CompareFacesCommand } = require('@aws-sdk/client-rekognition');
 const {info: logInfo, error: logError} = require("firebase-functions/logger");
 const {defineSecret} = require("firebase-functions/params");
 const fetch = require('node-fetch');
@@ -24,13 +24,11 @@ class AWSRekognitionService {
    */
   initialize(accessKeyId, secretAccessKey) {
     try {
-      AWS.config.update({
-        accessKeyId: accessKeyId,
-        secretAccessKey: secretAccessKey,
-        region: this.region
+      this.rekognition = new RekognitionClient({
+        region: this.region,
+        // Secrets stored via CLI often carry a trailing newline: SDK v3 rejects it in the Authorization header
+        credentials: { accessKeyId: accessKeyId.trim(), secretAccessKey: secretAccessKey.trim() }
       });
-
-      this.rekognition = new AWS.Rekognition();
       
       logInfo('AWS Rekognition service initialized', {
         region: this.region,
@@ -132,7 +130,7 @@ class AWSRekognitionService {
       };
 
       // Call AWS Rekognition CompareFaces API
-      const result = await this.rekognition.compareFaces(params).promise();
+      const result = await this.rekognition.send(new CompareFacesCommand(params));
 
       logInfo('Face comparison completed', {
         matchesFound: result.FaceMatches?.length || 0,
@@ -169,12 +167,15 @@ class AWSRekognitionService {
           threshold: this.similarityThreshold
         });
 
+        // No face at all on the document photo → not a mismatch, the user should retake
+        const unmatchedFaces = result.UnmatchedFaces?.length || 0;
         return {
           isMatch: false,
+          errorType: unmatchedFaces > 0 ? 'face_mismatch' : 'no_face_detected',
           similarity: 0,
           confidence: 0,
           details: {
-            unmatchedFaces: result.UnmatchedFaces?.length || 0,
+            unmatchedFaces,
             reason: 'No matching face found above threshold'
           },
           timestamp: new Date()
@@ -194,13 +195,20 @@ class AWSRekognitionService {
         errorMessage: error.message
       };
       
+      // AWS SDK v3 errors carry their code in error.name (with $metadata); keep error.code for other errors.
       // Only include errorCode if it exists (avoid undefined in Firestore)
-      if (error.code !== undefined) {
-        errorDetails.errorCode = error.code;
+      const errorCode = error.code ?? (error.$metadata ? error.name : undefined);
+      if (errorCode !== undefined) {
+        errorDetails.errorCode = errorCode;
       }
       
+      // InvalidParameterException = no face detected in one of the images (user-side issue).
+      // Anything else (credentials, network, throttling, outage) is a technical error, NOT a face mismatch.
+      const errorType = errorCode === 'InvalidParameterException' ? 'no_face_detected' : 'technical_error';
+
       return {
         isMatch: false,
+        errorType,
         similarity: 0,
         confidence: 0,
         error: error.message,

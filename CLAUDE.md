@@ -2,6 +2,8 @@
 
 ## Contexte produit
 
+> **⚠️ Décembre 2026 : l'app mobile `coffid-app` (Flutter) est mise de côté.** Ne plus la modifier (sauf demande explicite). La web app `coffid-web` est le parcours utilisateur principal : toute évolution d'interface côté utilisateur se fait là. Les mentions de l'app mobile ci-dessous sont historiques.
+
 Coffid est une application mobile KYC qui permet à des plateformes (clients B2B) de vérifier l'identité de leurs utilisateurs via appel API. Le client génère un QR code, l'utilisateur le scanne, complète un parcours de vérification (scan ID + selfie face match), et la plateforme récupère les données vérifiées via polling.
 
 **Problème résolu ici** : Les utilisateurs qui n'ont pas l'app mobile installée ne peuvent pas compléter le parcours. On crée une web app mobile qui reproduit le même parcours KYC directement dans le navigateur.
@@ -46,7 +48,7 @@ Client (entreprise)          Backend Firebase          User (mobile browser)
 | Firestore | **Firebase JS SDK direct** | Identique à l'app mobile (pas de backend intermédiaire) |
 | Storage | **Firebase Storage JS SDK direct** | Upload direct depuis le browser |
 | Backend | **Aucune modification V1** | Le pipeline existant est réutilisé tel quel |
-| OCR | **Mindee (existant)** | Déclenché via Firestore trigger sur `uploadedDocument` |
+| OCR | **Gemini via Vertex AI (existant)** | Déclenché via Firestore trigger sur `uploadedDocument` |
 | Face match | **AWS Rekognition (existant)** | Déclenché via Firestore trigger sur `uploadedDocument` |
 
 ---
@@ -312,7 +314,7 @@ Le backend **n'a pas besoin d'être modifié** pour la V1 de la web app. La plat
 
 ### V1 (en cours)
 - [x] Auth API Key + QR generation
-- [x] OCR pipeline (Mindee)
+- [x] OCR pipeline (Gemini via Vertex AI)
 - [x] Face match (AWS Rekognition)
 - [ ] Modifier `app.html` pour redirect vers web app
 - [ ] React web app (parcours KYC complet)
