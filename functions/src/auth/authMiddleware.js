@@ -82,7 +82,11 @@ async function validateApiKey(req, apiKey) {
         display_name: keyData.display_name || keyData.organization_name, // Utilise display_name si disponible
         client_id: keyDoc.id, // Pour le logging
         scopes: keyData.scopes || ['identity:generate', 'identity:status', 'status:read'],
-        metadata: keyData.metadata || {}
+        metadata: keyData.metadata || {},
+        branding: {
+          logo_url: keyData.branding?.logo_url || null,
+          primary_color: keyData.branding?.primary_color || null
+        }
       }
     };
   } catch (error) {
