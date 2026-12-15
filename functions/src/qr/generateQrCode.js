@@ -202,7 +202,8 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
             display_name,
             client_id,
             key_id,
-            method
+            method,
+            branding
         } = req.authContext;
         
         console.log('Auth context:', { 
@@ -230,6 +231,8 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
           clientRequester: display_name || organization_name || 'Unknown Client',
           clientKeyId: key_id,
           clientOrganizationId: organization_id || null,
+          clientLogoUrl: branding?.logo_url || null,
+          clientPrimaryColor: branding?.primary_color || null,
           infoRequired: infoRequired,
           redirectSuccess: redirectSuccess,
           redirectError: redirectError,
