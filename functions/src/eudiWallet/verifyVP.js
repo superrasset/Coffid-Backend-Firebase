@@ -106,7 +106,9 @@ const verifyVP = onRequest({ cors: true }, async (req, res) => {
       return res.status(400).json({ error: 'Decryption failed — invalid or tampered response' })
     }
 
-    const { verified, attributes } = await verifyMdoc(deviceResponseBytes, PID_DOCTYPE, info)
+    const { verified, attributes } = await verifyMdoc(deviceResponseBytes, PID_DOCTYPE, info, {
+      enforceValidity: process.env.VP_VALIDITY_ENFORCE === 'true',
+    })
 
     if (!verified || !attributes) {
       console.error(`❌ verifyVP — mDoc verification failed — taskId: ${taskId}`)

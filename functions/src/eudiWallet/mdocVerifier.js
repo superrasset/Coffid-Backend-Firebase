@@ -227,28 +227,55 @@ function verifyDeviceSignature(deviceSigned, docType, sessionTranscriptBytes, de
   const deviceSignature = deviceSigned?.deviceAuth?.deviceSignature
   if (!deviceSignature) { console.error('❌ deviceSigned: deviceSignature absent'); return false }
 
+  // ISO 18013-5 §9.1.3.4 : DeviceNameSpacesBytes reste un élément Tag 24 dans la structure signée,
+  // et la structure elle-même est encapsulée dans un Tag 24.
   const ns = deviceSigned?.nameSpaces
-  let deviceNameSpacesBstrBytes
-  if (!ns) {
-    deviceNameSpacesBstrBytes = cborEncode(new CborTag(cborEncode({}), 24))
+  let deviceNameSpaces
+  if (ns instanceof CborTag && ns.tag === 24) {
+    deviceNameSpaces = ns
   } else if (Buffer.isBuffer(ns) || ns instanceof Uint8Array) {
-    deviceNameSpacesBstrBytes = cborEncode(new CborTag(Buffer.from(ns), 24))
-  } else if (ns instanceof CborTag && ns.tag === 24) {
-    deviceNameSpacesBstrBytes = cborEncode(ns)
+    deviceNameSpaces = new CborTag(Buffer.from(ns), 24)
   } else {
-    deviceNameSpacesBstrBytes = cborEncode(new CborTag(cborEncode(ns), 24))
+    deviceNameSpaces = new CborTag(cborEncode(ns ?? {}), 24)
   }
 
-  const sessionTranscript = cborDecode(sessionTranscriptBytes)
-  const deviceAuthenticationBytes = cborEncode([
-    'DeviceAuthentication', sessionTranscript, docType, deviceNameSpacesBstrBytes,
+  const deviceAuthentication = cborEncode([
+    'DeviceAuthentication', cborDecode(sessionTranscriptBytes), docType, deviceNameSpaces,
   ])
+  const deviceAuthenticationBytes = cborEncode(new CborTag(deviceAuthentication, 24))
   return verifyCoseSign1(deviceSignature, [devicePublicKey], deviceAuthenticationBytes)
+}
+
+const CLOCK_SKEW_MS = 5 * 60 * 1000
+
+function toTimestamp(value) {
+  const raw = value && typeof value === 'object' && !(value instanceof Date) && 'value' in value ? value.value : value
+  return raw === undefined || raw === null ? NaN : new Date(raw).getTime()
+}
+
+/** Retourne null si le MSO est valide à l'instant `now`, sinon la raison du rejet. */
+function checkValidity(mso, now = Date.now()) {
+  const validFrom = toTimestamp(mso?.validityInfo?.validFrom)
+  const validUntil = toTimestamp(mso?.validityInfo?.validUntil)
+  if (Number.isNaN(validFrom) || Number.isNaN(validUntil)) return 'validity_info_missing'
+  if (now + CLOCK_SKEW_MS < validFrom) return 'not_yet_valid'
+  if (now - CLOCK_SKEW_MS > validUntil) return 'expired'
+  return null
+}
+
+/** Dates techniques du MSO pour les journaux (aucune donnée d'identité). */
+function describeValidity(mso) {
+  return ['signed', 'validFrom', 'validUntil'].map(field => {
+    const raw = mso?.validityInfo?.[field]
+    const ts = toTimestamp(raw)
+    const type = raw?.constructor?.name ?? typeof raw
+    return `${field}=${Number.isNaN(ts) ? 'illisible' : new Date(ts).toISOString()} (${type})`
+  }).join(', ')
 }
 
 // ── Chargement IACA : LoTE en priorité, PEM hardcodés en fallback ─────────────
 //
-// FRANCE_IDENTITE_ENV=prod     → LoTE prod + cert prod en fallback
+// FRANCE_IDENTITE_ENV=prod     → cert prod embarqué uniquement
 // FRANCE_IDENTITE_ENV=sandbox  → LoTE sandbox + (preprod + prod) en fallback (app Partenaires)
 // ⚠️  VIGILANCE : laisser 'prod' en production pour rejeter les credentials de test
 
@@ -275,9 +302,11 @@ async function getIacaKeys() {
   if (_iacaKeysCache && now < _iacaCacheExpiry) return _iacaKeysCache
 
   const env = process.env.FRANCE_IDENTITE_ENV || 'prod'
-  const loteBaseUrl = env === 'prod'
-    ? 'https://api.france-identite.gouv.fr'
-    : 'https://api.playground.france-identite.gouv.fr'
+  // Aucune liste de confiance (LoTE) de production n'est publiée à ce jour (déc. 2026) :
+  // le certificat embarqué fait foi.
+  if (env === 'prod') return loadFallbackKeys()
+
+  const loteBaseUrl = 'https://api.playground.france-identite.gouv.fr'
   const loteUrl = `${loteBaseUrl}/france-titres/registry/lote`
 
   try {
@@ -337,11 +366,15 @@ async function getIacaKeys() {
  * @param {Buffer} deviceResponseBuffer   CBOR brut du DeviceResponse
  * @param {string} docType                ex: 'eu.europa.ec.eudi.pid.1'
  * @param {Buffer|null} sessionTranscriptBytes  CBOR du SessionTranscript (DC API ou OID4VP deeplink)
+ * @param {object}  [options]
+ * @param {boolean} [options.enforceHolderBinding=true]  false : un échec de holder binding est journalisé sans rejeter
+ * @param {boolean} [options.enforceValidity=true]  false : un PID hors période de validité est journalisé sans rejeter
+ * @param {crypto.KeyObject[]} [options.trustedIacaKeys]  remplace les IACA France Identité (tests)
  * @returns {{ verified: boolean, attributes: object }}
  */
-async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes = null) {
+async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes = null, { enforceHolderBinding = true, enforceValidity = true, trustedIacaKeys = null } = {}) {
   try {
-    const iacaPublicKeys = await getIacaKeys()
+    const iacaPublicKeys = trustedIacaKeys ?? await getIacaKeys()
 
     const deviceResponse = cborDecode(deviceResponseBuffer)
     const doc = deviceResponse?.documents?.[0]
@@ -374,6 +407,14 @@ async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes 
       console.error('❌ mDoc: impossible d\'extraire le MSO')
       return { verified: false, attributes: null, reason: 'mso_extract_failed' }
     }
+    const validityError = checkValidity(mso)
+    if (validityError) {
+      console.warn(`⚠️ mDoc: validité KO (${validityError}) — ${describeValidity(mso)}`)
+      if (enforceValidity) return { verified: false, attributes: null, reason: validityError }
+    } else {
+      console.log(`✅ mDoc: validité OK — ${describeValidity(mso)}`)
+    }
+
     const nameSpace = docType
     const nsItems = issuerSigned?.nameSpaces?.[nameSpace]
     if (!nsItems || !Array.isArray(nsItems)) {
@@ -388,17 +429,15 @@ async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes 
       return { verified: false, attributes: null, reason: 'digest_mismatch' }
     }
 
-    // 4. Holder binding (DC API uniquement)
-    if (sessionTranscriptBytes) {
-      const devicePublicKey = extractDevicePublicKey(mso)
-      const currentDocType = doc?.docType ?? nameSpace
-      if (!verifyDeviceSignature(deviceSigned, currentDocType, sessionTranscriptBytes, devicePublicKey)) {
-        console.error('❌ mDoc: holder binding invalide')
-        return { verified: false, attributes: null }
-      }
+    // 4. Holder binding
+    const currentDocType = doc?.docType ?? nameSpace
+    if (sessionTranscriptBytes && verifyDeviceSignature(deviceSigned, currentDocType, sessionTranscriptBytes, extractDevicePublicKey(mso))) {
       console.log('✅ mDoc: holder binding OK')
+    } else if (enforceHolderBinding) {
+      console.error('❌ mDoc: holder binding invalide')
+      return { verified: false, attributes: null, reason: 'holder_binding_invalid' }
     } else {
-      console.warn('⚠️ mDoc: holder binding ignoré (chemin deeplink OID4VP)')
+      console.warn('⚠️ mDoc: holder binding KO — accepté car VP_HOLDER_BINDING_ENFORCE est désactivé')
     }
 
     // 5. Extraction de tous les attributs présents
