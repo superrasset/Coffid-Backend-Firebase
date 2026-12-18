@@ -86,7 +86,15 @@ const getVPRequestObject = onRequest(
       const nonce = crypto.randomBytes(32).toString('base64url')
       const state = crypto.randomBytes(32).toString('base64url')
 
+      const apiBase = process.env.COFFID_API_BASE_URL || 'https://api.coffid.com'
+      // Doit correspondre au nom DNS du certificat COFFID_VERIFIER_CERT de l'environnement
+      const clientId = `x509_san_dns:${new URL(apiBase).hostname}`
+      const responseUri = process.env.RESPONSE_URI_OVERRIDE || `${apiBase}/api/vp/response/${taskId}`
+
+      // clientId et responseUri sont signés par le téléphone : handleVPResponse doit relire les mêmes valeurs
       await db.collection('pendingRequest').doc(taskId).update({
+        vpClientId: clientId,
+        vpResponseUri: responseUri,
         vpNonce: nonce,
         vpState: state,
         vpPidAttributes: pidAttributes,
@@ -112,8 +120,6 @@ const getVPRequestObject = onRequest(
 
       const encPubKeyJwk = JSON.parse(encryptionPubKeyJwk.value() || '{}')
 
-      const apiBase = process.env.COFFID_API_BASE_URL || 'https://api.coffid.com'
-
       // ⚠️  VIGILANCE — aud :
       // Sandbox (Partenaires) : https://api.playground.france-identite.gouv.fr  ← doc EUDI Unfold
       //   (les tests ont aussi passé avec https://self-issued.me/v2 — le sandbox semble tolérant)
@@ -123,7 +129,6 @@ const getVPRequestObject = onRequest(
       //   sandbox → https://api.playground.france-identite.gouv.fr
       //   prod    → à confirmer
       const fiAud = process.env.FRANCE_IDENTITE_AUD || 'https://self-issued.me/v2'
-      const clientId = 'x509_san_dns:api.coffid.com'
 
       const { SignJWT, importPKCS8 } = await jose()
       const privateKey = await importPKCS8(privateKeyPem, 'ES256')
@@ -134,7 +139,7 @@ const getVPRequestObject = onRequest(
       const jwtPayload = {
         response_type: 'vp_token',
         response_mode: 'direct_post.jwt',
-        response_uri: process.env.RESPONSE_URI_OVERRIDE || `${apiBase}/api/vp/response/${taskId}`,
+        response_uri: responseUri,
         client_id: clientId,
         nonce,
         state,

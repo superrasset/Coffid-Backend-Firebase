@@ -1,10 +1,9 @@
 const { onRequest } = require('firebase-functions/v2/https')
 const { defineSecret } = require('firebase-functions/params')
 const { getFirestore } = require('firebase-admin/firestore')
-const { encode: cborEncode } = require('cbor-x')
-const crypto = require('node:crypto')
 const { verifyMdoc } = require('./mdocVerifier')
 const { buildResult } = require('./eudiMapping')
+const { encryptionKeyThumbprint, buildOpenID4VPSessionTranscript } = require('./sessionTranscript')
 
 const PID_DOCTYPE = 'eu.europa.ec.eudi.pid.1'
 
@@ -72,13 +71,11 @@ const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey]
 
     const { compactDecrypt, importPKCS8 } = await jose()
 
-    let decryptedPayload, mdocGeneratedNonce
+    let decryptedPayload
     try {
       const encPrivKey = await importPKCS8(encPrivKeyPem, 'ECDH-ES')
-      const { plaintext, protectedHeader } = await compactDecrypt(jwe, encPrivKey)
+      const { plaintext } = await compactDecrypt(jwe, encPrivKey)
       decryptedPayload = JSON.parse(new TextDecoder().decode(plaintext))
-      // mdoc_generated_nonce : le wallet l'inclut dans le header apu du JWE (ISO 18013-7 §B.4.4)
-      mdocGeneratedNonce = protectedHeader?.apu ?? null
     } catch (e) {
       console.error('❌ JWE decryption failed:', e.message)
       return res.status(400).json({ error: 'Invalid or tampered response' })
@@ -116,15 +113,27 @@ const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey]
 
     const deviceResponseBuffer = Buffer.from(rawVpToken, 'base64url')
 
-    // Holder binding désactivé sur le chemin OID4VP iOS (France Identité Partenaires).
-    // Bug connu côté France Identité : OpenID4VPHandover échoue systématiquement pour
-    // toutes les implémentations tierces (confirmé sur eudiw-unfold Slack, sept. 2026).
-    // Le holder binding est appliqué sur le chemin DC API (verifyVP via HPKE).
-    const sessionTranscriptBytes = null
+    // Holder binding : prouve que la réponse a été signée par le téléphone du titulaire, pour cette demande.
+    // Tant que VP_HOLDER_BINDING_ENFORCE n'est pas 'true', un échec est journalisé sans bloquer.
+    // À activer dès qu'une vérification réelle avec France Identité affiche « holder binding OK ».
+    const enforceHolderBinding = process.env.VP_HOLDER_BINDING_ENFORCE === 'true'
+    const enforceValidity = process.env.VP_VALIDITY_ENFORCE === 'true'
+    let sessionTranscriptBytes = null
+    try {
+      sessionTranscriptBytes = buildOpenID4VPSessionTranscript({
+        clientId: taskData.vpClientId,
+        nonce: taskData.vpNonce,
+        jwkThumbprint: encryptionKeyThumbprint(encPrivKeyPem),
+        responseUri: taskData.vpResponseUri,
+      })
+    } catch (e) {
+      console.error('❌ SessionTranscript OID4VP impossible à construire:', e.message)
+      if (enforceHolderBinding) return res.status(500).json({ error: 'Holder binding setup failed' })
+    }
 
     let verified, attributes
     try {
-      ;({ verified, attributes } = await verifyMdoc(deviceResponseBuffer, PID_DOCTYPE, sessionTranscriptBytes))
+      ;({ verified, attributes } = await verifyMdoc(deviceResponseBuffer, PID_DOCTYPE, sessionTranscriptBytes, { enforceHolderBinding, enforceValidity }))
     } catch (mdocErr) {
       console.error('❌ verifyMdoc threw:', mdocErr.message)
       return res.status(400).json({ error: 'PID verification error' })

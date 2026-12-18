@@ -81,6 +81,13 @@ function resolveAttr(val) {
   return val
 }
 
+// Le PID transmet une liste de codes pays (["FR"]) ; l'API B2B expose une chaîne.
+function resolveNationality(raw) {
+  const value = resolveAttr(raw)
+  if (Array.isArray(value)) return value.join(', ') || null
+  return value ?? null
+}
+
 /**
  * Normalise les attributs PID bruts vers la shape commune, puis délègue
  * à resultBuilder pour produire un result identique au chemin OCR.
@@ -94,7 +101,7 @@ function buildResult(pidAttributes, infoRequired) {
     firstname:   pidAttributes.given_name  !== undefined ? resolveAttr(pidAttributes.given_name)  : null,
     lastname:    pidAttributes.family_name !== undefined ? resolveAttr(pidAttributes.family_name) : null,
     birthDate:   pidAttributes.birth_date  !== undefined ? resolveAttr(pidAttributes.birth_date)  : null,
-    nationality: pidAttributes.nationality !== undefined ? resolveAttr(pidAttributes.nationality) : null,
+    nationality: resolveNationality(pidAttributes.nationality),
     // sex est un entier dans le PID (ISO/IEC 5218 : 1 = homme, 2 = femme)
     sex:         (() => {
       const raw = pidAttributes.sex !== undefined ? resolveAttr(pidAttributes.sex) : null
