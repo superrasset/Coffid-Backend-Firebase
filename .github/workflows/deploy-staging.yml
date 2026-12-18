@@ -21,5 +21,21 @@ jobs:
         run: npm ci
         working-directory: functions
 
+      # Sans ce fichier, les fonctions de dev utilisent les adresses de prod par défaut
+      - name: Create dev environment file
+        env:
+          USAGE_LOGGING_API_KEY: ${{ secrets.DEV_USAGE_LOGGING_API_KEY }}
+        run: |
+          if [ -z "$USAGE_LOGGING_API_KEY" ]; then
+            echo "::error::Secret DEV_USAGE_LOGGING_API_KEY manquant, déploiement de dev annulé"
+            exit 1
+          fi
+          cat > functions/.env.coffid-dev << EOF
+          COFFID_API_BASE_URL=https://coffid-dev.web.app
+          WEB_APP_BASE_URL=https://coffid-verify-dev.web.app
+          USAGE_LOGGING_URL=https://us-central1-coffid-business-dev.cloudfunctions.net/logApiUsage
+          USAGE_LOGGING_API_KEY=$USAGE_LOGGING_API_KEY
+          EOF
+
       - name: Deploy to Firebase Staging
         run: npx firebase-tools deploy --only functions,hosting --project coffid-dev --token "${{ secrets.FIREBASE_TOKEN }}" --non-interactive --force
