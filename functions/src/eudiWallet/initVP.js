@@ -12,7 +12,7 @@ const { resolvePidAttributes } = require('./eudiMapping')
  * Génère une paire de clés HPKE éphémère P-256, construit DeviceRequest + encryptionInfo CBOR,
  * stocke la clé privée + nonce en Firestore et retourne les deux blobs base64url au frontend.
  */
-const initVP = onRequest({ cors: true }, async (req, res) => {
+const initVP = onRequest({ cors: true, invoker: 'public' }, async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
   const taskId = req.query.taskId

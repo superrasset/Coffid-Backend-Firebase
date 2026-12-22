@@ -133,7 +133,7 @@ const handleVPResponse = onRequest({ cors: true, secrets: [encryptionPrivateKey]
 
     let verified, attributes
     try {
-      ;({ verified, attributes } = await verifyMdoc(deviceResponseBuffer, PID_DOCTYPE, sessionTranscriptBytes, { enforceHolderBinding, enforceValidity }))
+      ;({ verified, attributes } = await verifyMdoc(deviceResponseBuffer, PID_DOCTYPE, sessionTranscriptBytes, { enforceHolderBinding, enforceValidity, sandbox: taskData.walletSandbox === true }))
     } catch (mdocErr) {
       console.error('❌ verifyMdoc threw:', mdocErr.message)
       return res.status(400).json({ error: 'PID verification error' })

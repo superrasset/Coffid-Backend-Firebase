@@ -276,14 +276,17 @@ function describeValidity(mso) {
 // ── Chargement IACA : LoTE en priorité, PEM hardcodés en fallback ─────────────
 //
 // FRANCE_IDENTITE_ENV=prod     → cert prod embarqué uniquement
-// FRANCE_IDENTITE_ENV=sandbox  → LoTE sandbox + (preprod + prod) en fallback (app Partenaires)
+// FRANCE_IDENTITE_ENV=sandbox  → LoTE sandbox + (preprod + prod) en fallback (app Partenaires et app officielle)
+// Tâche wallet_sandbox        → LoTE sandbox + cert preprod en fallback (app Partenaires uniquement)
 // ⚠️  VIGILANCE : laisser 'prod' en production pour rejeter les credentials de test
+//
+// Une tâche créée avec verification_method 'wallet_sandbox' utilise le jeu 'partenaires', quel que soit l'environnement.
 
-function loadFallbackKeys() {
-  const env = process.env.FRANCE_IDENTITE_ENV || 'prod'
-  const pems = env === 'sandbox'
-    ? [IACA_PID_PREPROD_PEM, IACA_PID_PROD_PEM]
-    : [IACA_PID_PROD_PEM]
+function loadFallbackKeys(env) {
+  const pems = {
+    partenaires: [IACA_PID_PREPROD_PEM],
+    sandbox: [IACA_PID_PREPROD_PEM, IACA_PID_PROD_PEM],
+  }[env] || [IACA_PID_PROD_PEM]
   const keys = []
   for (const pem of pems) {
     try { keys.push(new crypto.X509Certificate(pem).publicKey) }
@@ -292,19 +295,19 @@ function loadFallbackKeys() {
   return keys
 }
 
-// Cache module-level — réutilisé entre les invocations sur une même instance chaude
-let _iacaKeysCache = null
-let _iacaCacheExpiry = 0
+// Cache module-level — réutilisé entre les invocations sur une même instance chaude.
+// Une entrée par environnement : les certificats de test ne doivent jamais servir aux tâches prod.
+const _iacaCache = {} // env → { keys, expiry }
 const IACA_CACHE_TTL_MS = 60 * 60 * 1000 // 1h
 
-async function getIacaKeys() {
+async function getIacaKeys(env) {
   const now = Date.now()
-  if (_iacaKeysCache && now < _iacaCacheExpiry) return _iacaKeysCache
+  const cached = _iacaCache[env]
+  if (cached && now < cached.expiry) return cached.keys
 
-  const env = process.env.FRANCE_IDENTITE_ENV || 'prod'
   // Aucune liste de confiance (LoTE) de production n'est publiée à ce jour (déc. 2026) :
   // le certificat embarqué fait foi.
-  if (env === 'prod') return loadFallbackKeys()
+  if (env === 'prod') return loadFallbackKeys(env)
 
   const loteBaseUrl = 'https://api.playground.france-identite.gouv.fr'
   const loteUrl = `${loteBaseUrl}/france-titres/registry/lote`
@@ -343,8 +346,7 @@ async function getIacaKeys() {
     }
 
     if (keys.length > 0) {
-      _iacaKeysCache = keys
-      _iacaCacheExpiry = now + IACA_CACHE_TTL_MS
+      _iacaCache[env] = { keys, expiry: now + IACA_CACHE_TTL_MS }
       console.log(`✅ IACA LoTE chargé — ${keys.length} clé(s) — env: ${env}`)
       return keys
     }
@@ -352,10 +354,9 @@ async function getIacaKeys() {
 
   } catch (e) {
     console.warn(`⚠️ IACA LoTE inaccessible (${e.message}) — fallback PEM hardcodé`)
-    const fallback = loadFallbackKeys()
+    const fallback = loadFallbackKeys(env)
     // Cache le fallback moins longtemps (5 min) pour retenter la LoTE rapidement
-    _iacaKeysCache = fallback
-    _iacaCacheExpiry = now + 5 * 60 * 1000
+    _iacaCache[env] = { keys: fallback, expiry: now + 5 * 60 * 1000 }
     return fallback
   }
 }
@@ -370,11 +371,12 @@ async function getIacaKeys() {
  * @param {boolean} [options.enforceHolderBinding=true]  false : un échec de holder binding est journalisé sans rejeter
  * @param {boolean} [options.enforceValidity=true]  false : un PID hors période de validité est journalisé sans rejeter
  * @param {crypto.KeyObject[]} [options.trustedIacaKeys]  remplace les IACA France Identité (tests)
+ * @param {boolean} [options.sandbox=false]  accepte uniquement l'app France Identité Partenaires (tâche wallet_sandbox)
  * @returns {{ verified: boolean, attributes: object }}
  */
-async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes = null, { enforceHolderBinding = true, enforceValidity = true, trustedIacaKeys = null } = {}) {
+async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes = null, { enforceHolderBinding = true, enforceValidity = true, trustedIacaKeys = null, sandbox = false } = {}) {
   try {
-    const iacaPublicKeys = trustedIacaKeys ?? await getIacaKeys()
+    const iacaPublicKeys = trustedIacaKeys ?? await getIacaKeys(sandbox ? 'partenaires' : (process.env.FRANCE_IDENTITE_ENV || 'prod'))
 
     const deviceResponse = cborDecode(deviceResponseBuffer)
     const doc = deviceResponse?.documents?.[0]
@@ -461,4 +463,4 @@ async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes 
   }
 }
 
-module.exports = { verifyMdoc }
+module.exports = { verifyMdoc, loadFallbackKeys } // loadFallbackKeys : pour les tests

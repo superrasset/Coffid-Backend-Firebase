@@ -9,7 +9,13 @@ const PID_DOCTYPE = 'eu.europa.ec.eudi.pid.1'
 
 // Origines autorisées — whitelist côté backend, l'origin est incluse dans le SessionTranscript
 // donc une origin forgée invaliderait le déchiffrement HPKE
-const ALLOWED_ORIGINS = ['https://api.coffid.com', 'https://coffid-2388b.web.app', process.env.COFFID_API_BASE_URL].filter(Boolean)
+const ALLOWED_ORIGINS = [
+  'https://verify.coffid.com', // web app utilisateur (coff.id y redirige)
+  'https://api.coffid.com',
+  'https://coffid-2388b.web.app',
+  process.env.COFFID_API_BASE_URL,
+  process.env.WEB_APP_BASE_URL,
+].filter(Boolean)
 
 const { getHpkeSuite, toArrayBuffer } = require('./hpkeUtils')
 
@@ -41,7 +47,7 @@ function buildHpkeInfo(encryptionInfoB64, origin) {
  *   4. Vérifie le mDoc (chaîne IACA + holder binding + claim)
  *   5. Met à jour Firestore → status completed ou failed
  */
-const verifyVP = onRequest({ cors: true }, async (req, res) => {
+const verifyVP = onRequest({ cors: true, invoker: 'public' }, async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
   const taskId = req.query.taskId
@@ -108,6 +114,7 @@ const verifyVP = onRequest({ cors: true }, async (req, res) => {
 
     const { verified, attributes } = await verifyMdoc(deviceResponseBytes, PID_DOCTYPE, info, {
       enforceValidity: process.env.VP_VALIDITY_ENFORCE === 'true',
+      sandbox: taskData.walletSandbox === true,
     })
 
     if (!verified || !attributes) {
