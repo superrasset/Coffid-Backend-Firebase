@@ -124,7 +124,7 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
             try { return new URL(value).protocol === 'https:'; } catch { return false; }
         };
         const VALID_AI_MODELS = new Set(['gemini']);
-        const VALID_VERIFICATION_METHODS = new Set(['wallet', 'ocr', 'any']);
+        const VALID_VERIFICATION_METHODS = new Set(['wallet', 'wallet_sandbox', 'ocr', 'any']);
 
         const body = req.body || {};
 
@@ -184,6 +184,9 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
             });
         }
 
+        // wallet_sandbox : même parcours que 'wallet', mais accepte uniquement l'app France Identité Partenaires (identités fictives)
+        const walletSandbox = verificationMethod === 'wallet_sandbox';
+
         // Validate optional web app version
         const webVersion = body.web_version || null;
         if (webVersion && !/^v\d+$/.test(webVersion)) {
@@ -238,7 +241,8 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
           redirectError: redirectError,
           webVersion: effectiveVersion,
           aiModel: aiModel,
-          verificationMethod: verificationMethod,
+          verificationMethod: walletSandbox ? 'wallet' : verificationMethod,
+          walletSandbox: walletSandbox,
           status: 'pending',
           createdAt: new Date(),
           result: null,

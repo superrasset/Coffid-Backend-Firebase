@@ -60,3 +60,23 @@ test('rejette un PID non signé par France Identité', async () => {
   assert.equal(verified, false)
   assert.equal(reason, 'iaca_unknown')
 })
+
+// ── wallet_sandbox : quels certificats France Identité sont acceptés ──────────
+{
+  const crypto = require('node:crypto')
+  const { loadFallbackKeys } = require('../src/eudiWallet/mdocVerifier')
+  const fp = keys => keys.map(k => crypto.createHash('sha256').update(k.export({ type: 'spki', format: 'der' })).digest('hex'))
+  const [prod] = fp(loadFallbackKeys('prod'))
+  const [preprod] = fp(loadFallbackKeys('partenaires'))
+
+  test('prod accepte seulement le certificat de production', () => {
+    assert.deepStrictEqual(fp(loadFallbackKeys('prod')), [prod])
+    assert.notStrictEqual(prod, preprod)
+  })
+  test('une tâche wallet_sandbox accepte seulement Partenaires (preprod)', () => {
+    assert.deepStrictEqual(fp(loadFallbackKeys('partenaires')), [preprod])
+  })
+  test('le dev (FRANCE_IDENTITE_ENV=sandbox) accepte les deux apps', () => {
+    assert.deepStrictEqual(fp(loadFallbackKeys('sandbox')), [preprod, prod])
+  })
+}
