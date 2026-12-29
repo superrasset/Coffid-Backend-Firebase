@@ -63,20 +63,18 @@ test('rejette un PID non signé par France Identité', async () => {
 
 // ── wallet_sandbox : quels certificats France Identité sont acceptés ──────────
 {
-  const crypto = require('node:crypto')
-  const { loadFallbackKeys } = require('../src/eudiWallet/mdocVerifier')
+  const { loadFallbackKeys, getIacaKeys } = require('../src/eudiWallet/mdocVerifier')
   const fp = keys => keys.map(k => crypto.createHash('sha256').update(k.export({ type: 'spki', format: 'der' })).digest('hex'))
-  const [prod] = fp(loadFallbackKeys('prod'))
-  const [preprod] = fp(loadFallbackKeys('partenaires'))
+  const [preprod, prod] = fp(loadFallbackKeys('sandbox'))
 
-  test('prod accepte seulement le certificat de production', () => {
-    assert.deepStrictEqual(fp(loadFallbackKeys('prod')), [prod])
-    assert.notStrictEqual(prod, preprod)
+  test('une tâche normale en production accepte seulement l’app officielle', async () => {
+    assert.deepEqual(fp(await getIacaKeys('prod')), [prod])
+    assert.notEqual(prod, preprod)
   })
-  test('une tâche wallet_sandbox accepte seulement Partenaires (preprod)', () => {
-    assert.deepStrictEqual(fp(loadFallbackKeys('partenaires')), [preprod])
-  })
-  test('le dev (FRANCE_IDENTITE_ENV=sandbox) accepte les deux apps', () => {
-    assert.deepStrictEqual(fp(loadFallbackKeys('sandbox')), [preprod, prod])
+  test('une tâche wallet_sandbox accepte Partenaires et l’app officielle', async t => {
+    t.mock.method(globalThis, 'fetch', async () => { throw new Error('hors ligne') })
+    assert.deepEqual(fp(await getIacaKeys('sandbox')), [preprod, prod])
+    // Le jeu de test, une fois en cache, ne doit pas servir aux tâches normales.
+    assert.deepEqual(fp(await getIacaKeys('prod')), [prod])
   })
 }

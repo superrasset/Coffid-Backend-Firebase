@@ -184,7 +184,7 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
             });
         }
 
-        // wallet_sandbox : même parcours que 'wallet', mais accepte uniquement l'app France Identité Partenaires (identités fictives)
+        // wallet_sandbox : même parcours que 'wallet', mais accepte aussi l'app France Identité Partenaires (identités fictives)
         const walletSandbox = verificationMethod === 'wallet_sandbox';
 
         // Validate optional web app version
