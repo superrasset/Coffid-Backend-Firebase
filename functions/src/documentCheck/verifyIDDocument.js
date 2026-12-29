@@ -324,6 +324,8 @@ async function updatePendingRequestFromVerifiedDocument(taskId, verifiedDocData,
       birthDate:   verifiedDocData.birthDate   || null,
       nationality: verifiedDocData.nationality || null,
       sex:         verifiedDocData.sex         || null,
+      mrz1:        verifiedDocData.MRZ1        || null,
+      mrz2:        verifiedDocData.MRZ2        || null,
     };
     const result = buildResult(infoRequired, data, 'ocr');
     if (verifiedDocData.documentType) result.documentType = verifiedDocData.documentType;

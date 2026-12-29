@@ -49,7 +49,8 @@ const getProcessStatus = onRequest({ cors: true }, async (req, res) => {
         if (!taskDoc.exists) {
             return res.status(404).json({ 
               status: 'not_found', 
-              message: 'Task not found.' 
+              message: 'Task not found.',
+              error: 'Task not found.'
             });
         }
 

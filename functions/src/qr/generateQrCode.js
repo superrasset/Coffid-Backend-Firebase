@@ -286,7 +286,7 @@ const generateQrCode = onRequest({ cors: true }, async (req, res) => {
     } catch (error) {
         // Log any errors and send a 500 Internal Server Error response
         console.error('Error generating QR code:', error);
-        res.status(500).send('Error generating QR code');
+        res.status(500).json({ error: 'Internal server error.' });
     }
 });
 

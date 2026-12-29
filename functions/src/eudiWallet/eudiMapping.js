@@ -102,13 +102,8 @@ function buildResult(pidAttributes, infoRequired) {
     lastname:    pidAttributes.family_name !== undefined ? resolveAttr(pidAttributes.family_name) : null,
     birthDate:   pidAttributes.birth_date  !== undefined ? resolveAttr(pidAttributes.birth_date)  : null,
     nationality: resolveNationality(pidAttributes.nationality),
-    // sex est un entier dans le PID (ISO/IEC 5218 : 1 = homme, 2 = femme)
-    sex:         (() => {
-      const raw = pidAttributes.sex !== undefined ? resolveAttr(pidAttributes.sex) : null
-      if (raw === 1) return 'male'
-      if (raw === 2) return 'female'
-      return raw !== null && raw !== undefined ? String(raw) : null
-    })(),
+    // sex est un entier dans le PID (ISO/IEC 5218 : 1 = homme, 2 = femme), converti par resultBuilder
+    sex:         pidAttributes.sex         !== undefined ? resolveAttr(pidAttributes.sex)         : null,
     // portrait = Buffer de bytes (JPEG/PNG) — null si non demandé ou absent du credential
     portrait:    pidAttributes.portrait    !== undefined ? resolveAttr(pidAttributes.portrait)    : null,
   }
