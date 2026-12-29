@@ -11,6 +11,7 @@
  *   birthDate:   string | null,   // ISO date "YYYY-MM-DD"
  *   nationality: string | null,
  *   sex:         string | null,
+ *   mrz1, mrz2:  string | null,   // scan uniquement, secours pour la nationalité
  * }
  *
  * Output shape (subset driven by infoRequired):
@@ -20,12 +21,14 @@
  *   lastname:     string,
  *   birthDate:    string,         // infoRequired 'birthdate'
  *   age:          number,
- *   nationality:  string,
- *   sex:          string,         // covers 'sex' and 'gender' infoRequired
+ *   nationality:  string,         // code pays à 2 lettres, ex. 'FR'
+ *   sex:          'M' | 'F' | 'X', // covers 'sex' and 'gender' infoRequired
  *   majority:     boolean,        // infoRequired 'majority'
  *   age_over_N:   boolean,        // infoRequired 'age_over_18', 'age_over_21', etc.
  * }
  */
+
+const { normalizeSex, normalizeNationality } = require('./identityFormats')
 
 function computeAge(birthDateStr) {
   if (!birthDateStr) return null
@@ -45,7 +48,7 @@ function isAgeOver(birthDateStr, minAge) {
 
 /**
  * @param {string[]} infoRequired
- * @param {{ firstname, lastname, birthDate, nationality, sex }} data
+ * @param {{ firstname, lastname, birthDate, nationality, sex, mrz1, mrz2 }} data
  * @param {'ocr' | 'france_identite'} verificationMethod
  * @returns {object}
  */
@@ -68,13 +71,17 @@ function buildResult(infoRequired, data, verificationMethod) {
         if (age !== null) result.age = age
         break
       }
-      case 'nationality':
-        if (data.nationality) result.nationality = data.nationality
+      case 'nationality': {
+        const nationality = normalizeNationality(data.nationality, data.mrz1, data.mrz2)
+        if (nationality) result.nationality = nationality
         break
+      }
       case 'sex':
-      case 'gender':
-        if (data.sex) result.sex = data.sex
+      case 'gender': {
+        const sex = normalizeSex(data.sex)
+        if (sex) result.sex = sex
         break
+      }
       case 'majority': {
         const over18 = isAgeOver(data.birthDate, 18)
         if (over18 !== null) result.majority = over18

@@ -33,7 +33,7 @@ test('accepte un PID valide signé par le téléphone', async () => {
   const { verified, attributes } = await verify('valid')
   assert.equal(verified, true)
   assert.deepEqual(buildResult(attributes, ['firstname', 'nationality', 'sex', 'majority']), {
-    verificationMethod: 'france_identite', firstname: 'Maëlis', nationality: 'FR', sex: 'female', majority: true,
+    verificationMethod: 'france_identite', firstname: 'Maëlis', nationality: 'FR', sex: 'F', majority: true,
   })
 })
 
