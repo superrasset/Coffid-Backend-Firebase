@@ -276,17 +276,14 @@ function describeValidity(mso) {
 // ── Chargement IACA : LoTE en priorité, PEM hardcodés en fallback ─────────────
 //
 // FRANCE_IDENTITE_ENV=prod     → cert prod embarqué uniquement
-// FRANCE_IDENTITE_ENV=sandbox  → LoTE sandbox + (preprod + prod) en fallback (app Partenaires et app officielle)
-// Tâche wallet_sandbox        → LoTE sandbox + cert preprod en fallback (app Partenaires uniquement)
+// FRANCE_IDENTITE_ENV=sandbox  → LoTE sandbox + certs embarqués preprod et prod (app Partenaires et app officielle)
 // ⚠️  VIGILANCE : laisser 'prod' en production pour rejeter les credentials de test
 //
-// Une tâche créée avec verification_method 'wallet_sandbox' utilise le jeu 'partenaires', quel que soit l'environnement.
+// Une tâche créée avec verification_method 'wallet_sandbox' utilise le jeu 'sandbox', quel que soit l'environnement :
+// sur iPhone, iOS choisit lui-même l'app qui s'ouvre, donc les deux doivent être acceptées.
 
 function loadFallbackKeys(env) {
-  const pems = {
-    partenaires: [IACA_PID_PREPROD_PEM],
-    sandbox: [IACA_PID_PREPROD_PEM, IACA_PID_PROD_PEM],
-  }[env] || [IACA_PID_PROD_PEM]
+  const pems = env === 'sandbox' ? [IACA_PID_PREPROD_PEM, IACA_PID_PROD_PEM] : [IACA_PID_PROD_PEM]
   const keys = []
   for (const pem of pems) {
     try { keys.push(new crypto.X509Certificate(pem).publicKey) }
@@ -346,6 +343,8 @@ async function getIacaKeys(env) {
     }
 
     if (keys.length > 0) {
+      // La LoTE du playground ne liste que des certificats de test : l'app officielle doit rester acceptée.
+      keys.push(...loadFallbackKeys(env))
       _iacaCache[env] = { keys, expiry: now + IACA_CACHE_TTL_MS }
       console.log(`✅ IACA LoTE chargé — ${keys.length} clé(s) — env: ${env}`)
       return keys
@@ -371,12 +370,12 @@ async function getIacaKeys(env) {
  * @param {boolean} [options.enforceHolderBinding=true]  false : un échec de holder binding est journalisé sans rejeter
  * @param {boolean} [options.enforceValidity=true]  false : un PID hors période de validité est journalisé sans rejeter
  * @param {crypto.KeyObject[]} [options.trustedIacaKeys]  remplace les IACA France Identité (tests)
- * @param {boolean} [options.sandbox=false]  accepte uniquement l'app France Identité Partenaires (tâche wallet_sandbox)
+ * @param {boolean} [options.sandbox=false]  accepte l'app Partenaires en plus de l'app officielle (tâche wallet_sandbox)
  * @returns {{ verified: boolean, attributes: object }}
  */
 async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes = null, { enforceHolderBinding = true, enforceValidity = true, trustedIacaKeys = null, sandbox = false } = {}) {
   try {
-    const iacaPublicKeys = trustedIacaKeys ?? await getIacaKeys(sandbox ? 'partenaires' : (process.env.FRANCE_IDENTITE_ENV || 'prod'))
+    const iacaPublicKeys = trustedIacaKeys ?? await getIacaKeys(sandbox ? 'sandbox' : (process.env.FRANCE_IDENTITE_ENV || 'prod'))
 
     const deviceResponse = cborDecode(deviceResponseBuffer)
     const doc = deviceResponse?.documents?.[0]
@@ -463,4 +462,4 @@ async function verifyMdoc(deviceResponseBuffer, docType, sessionTranscriptBytes 
   }
 }
 
-module.exports = { verifyMdoc, loadFallbackKeys } // loadFallbackKeys : pour les tests
+module.exports = { verifyMdoc, loadFallbackKeys, getIacaKeys } // les deux derniers : pour les tests
