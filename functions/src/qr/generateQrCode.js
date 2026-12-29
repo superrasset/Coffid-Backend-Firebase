@@ -4,8 +4,9 @@ const qrcode = require('qrcode');
 const https = require('https');
 const { authenticateRequest, requireScope } = require('../auth/authMiddleware');
 
-// Configuration pour le logging d'usage (surchargée par .env.<projectId> en dev)
-const BUSINESS_API_KEY = process.env.USAGE_LOGGING_API_KEY || 'coffid-internal-logging-key-2025';
+// Configuration pour le logging d'usage (surchargée par .env.<projectId> en dev).
+// La clé doit être identique à LOGGING_API_KEY côté coffid-business.
+const USAGE_LOGGING_API_KEY = process.env.USAGE_LOGGING_API_KEY;
 const LOGGING_ENDPOINT = process.env.USAGE_LOGGING_URL || 'https://us-central1-coffid-business.cloudfunctions.net/logApiUsage';
 
 // URL de la web app utilisateur, cible du QR code (surchargée en dev)
@@ -23,8 +24,11 @@ async function logApiUsage(stripeCustomerId, clientId, endpoint, requests = 1, m
   try {
     console.log('🔄 Logging API usage for customer:', stripeCustomerId);
     
-    const apiKey = BUSINESS_API_KEY;
-    
+    if (!USAGE_LOGGING_API_KEY) {
+      console.error('❌ Usage logging failed: USAGE_LOGGING_API_KEY manquante, usage non facturé');
+      return;
+    }
+
     const data = JSON.stringify({
       stripe_customer_id: stripeCustomerId,
       stripe_subscription_id: metadata.stripe_subscription_id,
@@ -43,7 +47,7 @@ async function logApiUsage(stripeCustomerId, clientId, endpoint, requests = 1, m
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
+        'Authorization': `Bearer ${USAGE_LOGGING_API_KEY}`,
         'Content-Length': Buffer.byteLength(data)
       }
     };
